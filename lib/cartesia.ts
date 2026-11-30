@@ -5,7 +5,7 @@
 export async function textToSpeech(
   text: string,
   voiceId: string = "90b23757-5627-4884-96c0-afaec5cdd279",
-  model: string = "sonic-2"
+  model: string = "sonic-latest"
 ): Promise<ArrayBuffer> {
   const apiKey = process.env.CARTESIA_API_KEY;
   if (!apiKey) throw new Error("CARTESIA_API_KEY not set");

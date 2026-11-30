@@ -18,7 +18,7 @@ Copy `.env.local.example` to `.env.local` and fill in:
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | Yes | Groq (llama-3.3-70b-versatile) — interview brain |
+| `GROQ_API_KEY` | Yes | Groq (openai/gpt-oss-120b) — interview brain |
 | `DEEPGRAM_API_KEY` | Yes | STT only (Nova-3) |
 | `ELEVENLABS_API_KEY` | Yes | TTS (eleven_turbo_v2_5) — journalist voices |
 | `NEXT_PUBLIC_DID_CLIENT_KEY` | Optional | D-ID streaming avatar (client-side) |
@@ -59,7 +59,7 @@ Defines `JOURNALISTS` (3 profiles — Morgan Chase, Alex Rivers, Diana Wells), `
 
 ### Voice pipeline
 
-User audio → `MediaRecorder` → `/api/interview/transcribe` → Deepgram Nova-3 (STT) → text → appended to history → `/api/interview/respond` → Groq llama-3.3-70b → journalist text → **sentence-pipelined TTS** via `/api/interview/tts` → ElevenLabs eleven_turbo_v2_5 → base64 mp3 played in sequence via `<audio>` element.
+User audio → `MediaRecorder` → `/api/interview/transcribe` → Deepgram Nova-3 (STT) → text → appended to history → `/api/interview/respond` → Groq openai/gpt-oss-120b → journalist text → **sentence-pipelined TTS** via `/api/interview/tts` → Cartesia sonic-latest → base64 mp3 played in sequence via `<audio>` element.
 
 **Sentence-pipelined TTS** (`InterviewStudio.tsx`): `splitIntoSentences()` splits journalist text at sentence boundaries (abbreviation-aware), then all TTS requests fire in parallel (`/api/interview/tts`), and audio chunks are played sequentially. This dramatically reduces time-to-first-audio. Server-side TTS via `/api/interview/respond` is only used in D-ID video mode.
 

@@ -133,6 +133,8 @@ export interface Message {
   role: "journalist" | "interviewee";
   content: string;
   timestamp: Date;
+  /** Seconds into the recorded news reel when this turn began. */
+  at?: number;
   audioUrl?: string;
   interrupted?: boolean;
 }

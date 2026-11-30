@@ -6,7 +6,7 @@ export const config = { api: { bodyParser: { sizeLimit: "1mb" } } };
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") return res.status(405).end();
 
-  const { text, voiceId = "90b23757-5627-4884-96c0-afaec5cdd279", model = "sonic-2" } = req.body;
+  const { text, voiceId = "90b23757-5627-4884-96c0-afaec5cdd279", model = "sonic-latest" } = req.body;
   if (!text?.trim()) return res.status(400).json({ error: "text required" });
 
   try {

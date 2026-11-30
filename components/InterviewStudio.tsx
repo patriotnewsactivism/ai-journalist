@@ -5,18 +5,27 @@ import {
   Mic, Square, Download, Volume2, VolumeX,
   SkipForward, AlertCircle, Loader2, Infinity, Hand,
   CircleDot, StopCircle, Video, VideoOff,
-  ChevronDown, ChevronUp, Camera, CameraOff, Radio
+  ChevronDown, ChevronUp, Camera, CameraOff, Radio, Film
 } from "lucide-react";
 import { JournalistProfile, Message, EmotionalState } from "@/agents/journalist";
 import JournalistAvatar from "./JournalistAvatar";
 import { useSessionRecorder } from "@/hooks/useSessionRecorder";
+import { useReelRecorder } from "@/hooks/useReelRecorder";
 import type { VideoJournalistHandle } from "./VideoJournalist";
 import type { AnamJournalistHandle } from "./AnamJournalist";
 import { ANAM_AVATARS } from "@/lib/anam";
+import type { StoryTurn } from "@/lib/newsroom";
 import { decideTurn, type TurnDecision } from "@/lib/cadence";
 
 const VideoJournalist = dynamic(() => import("./VideoJournalist"), { ssr: false });
 const AnamJournalist = dynamic(() => import("./AnamJournalist"), { ssr: false });
+
+export interface SessionPackage {
+  /** Both-sides broadcast reel recorded during the interview. */
+  reelBlob: Blob | null;
+  /** Transcript turns with their offset into the reel (seconds). */
+  turns: StoryTurn[];
+}
 
 interface Props {
   journalist: JournalistProfile;
@@ -24,7 +33,7 @@ interface Props {
   storyContext: string;
   didClientKey?: string;
   didAgentId?: string;
-  onEnd: (transcript: string) => void;
+  onEnd: (transcript: string, session: SessionPackage) => void;
 }
 
 type Phase = "ready" | "opening" | "active" | "ended";
@@ -99,7 +108,11 @@ export default function InterviewStudio({
   const [handsFreeActive, setHandsFreeActive] = useState(false);
   const [vadState, setVadState] = useState<"waiting" | "user-speaking" | "silence">("waiting");
   const [vadLevel, setVadLevel] = useState(0);
-  const [videoMode, setVideoMode] = useState<"avatar" | "video">("avatar");
+  // Anam journalists open on their live avatar face; audio-only studios stay on
+  // the animated avatar. A failed Anam connect falls back automatically.
+  const [videoMode, setVideoMode] = useState<"avatar" | "video">(() =>
+    journalist.id in ANAM_AVATARS ? "video" : "avatar"
+  );
   const [webcamEnabled, setWebcamEnabled] = useState(false);
   const [webcamStream, setWebcamStream] = useState<MediaStream | null>(null);
   const [didReady, setDidReady] = useState(false);
@@ -123,6 +136,17 @@ export default function InterviewStudio({
   const [sessionRecording, setSessionRecording] = useState(false);
   const [userVideoBlob, setUserVideoBlob] = useState<Blob | null>(null);
   const [journalistAudioBlob, setJournalistAudioBlob] = useState<Blob | null>(null);
+
+  // News reel — composites both faces + both voices for the edit desk
+  const reelRecorder = useReelRecorder();
+  const reelStartRef = useRef<number | null>(null);
+  const reelMicRef = useRef<MediaStream | null>(null);
+  const userTurnAtRef = useRef(0);
+
+  const reelClock = useCallback(
+    () => (reelStartRef.current ? Math.max(0, (Date.now() - reelStartRef.current) / 1000) : 0),
+    []
+  );
 
   // Core refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -193,6 +217,15 @@ export default function InterviewStudio({
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight;
     if (history.length > 0) setTranscriptOpen(true);
   }, [history]);
+
+  // Burn the latest exchange into the reel as a broadcast caption.
+  useEffect(() => {
+    const last = history[history.length - 1];
+    reelRecorder.setCaption(
+      last ? `${last.role === "journalist" ? journalist.name : "You"}: ${last.content}` : ""
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history, journalist.name]);
 
   // Sync webcam to video element
   useEffect(() => {
@@ -418,6 +451,7 @@ export default function InterviewStudio({
   // ─── Core streaming journalist response ───────────────────────
   const streamJournalist = useCallback(async (isOpening: boolean, currentHistory: Message[]) => {
     const interrupted = wasInterruptedRef.current;
+    const turnAt = reelClock();
     if (!isOpening) setWasInterrupted(false);
 
     setIsProcessing(true);
@@ -543,7 +577,7 @@ export default function InterviewStudio({
         isJournalistSpeakingRef.current = false;
       }
 
-      const msg: Message = { role: "journalist", content: fullText, timestamp: new Date() };
+      const msg: Message = { role: "journalist", content: fullText, timestamp: new Date(), at: turnAt };
       setHistory(prev => [...prev, msg]);
 
       if (fullText && !isOpening) {
@@ -557,16 +591,16 @@ export default function InterviewStudio({
     } finally {
       setIsProcessing(false);
     }
-  }, [journalist.id, journalist.voiceId, storyTitle, storyContext, ttsEnabled, videoMode, didReady, anamReady, hasAnam, emotionalState, playAudioChunk, fetchPostTurn]);
+  }, [journalist.id, journalist.voiceId, storyTitle, storyContext, ttsEnabled, videoMode, didReady, anamReady, hasAnam, emotionalState, playAudioChunk, fetchPostTurn, reelClock]);
 
   // Suggestion click — bypass STT, send directly as user answer
   const handleSuggestionClick = useCallback(async (text: string) => {
     setSuggestions([]);
-    const userMsg: Message = { role: "interviewee", content: text, timestamp: new Date() };
+    const userMsg: Message = { role: "interviewee", content: text, timestamp: new Date(), at: reelClock() };
     const updated = [...historyRef.current, userMsg];
     setHistory(updated);
     await streamJournalist(false, updated);
-  }, [streamJournalist]);
+  }, [streamJournalist, reelClock]);
 
   const startInterview = async () => {
     setPhase("opening");
@@ -577,6 +611,27 @@ export default function InterviewStudio({
     }
     // Start journalist audio recorder before the opening so it captures the first question
     startJournalistAudioRecording();
+
+    // A separate mic stream feeds the reel, so it records the opening question
+    // and both voices from the first second. Hands-free keeps its own capture.
+    let reelMic: MediaStream | null = null;
+    try { reelMic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { /* reel still records the journalist */ }
+    reelMicRef.current = reelMic;
+
+    const journalistStream = anamRef.current?.getSrcObject() ?? didRef.current?.getSrcObject() ?? null;
+    reelRecorder.start({
+      journalistName: journalist.name,
+      journalistTitle: journalist.title,
+      outlet: journalist.outlet,
+      accentColor: journalist.accentColor,
+      storyTitle,
+      journalistStream,
+      userStream: webcamStream,
+      journalistAudioStream: journalistStream ?? journalistAudioDest.current?.stream ?? null,
+      micStream: reelMic,
+    });
+    reelStartRef.current = Date.now();
+
     await streamJournalist(true, []);
     setPhase("active");
     // Auto-start recording and hands-free listening
@@ -610,7 +665,7 @@ export default function InterviewStudio({
 
       // The interviewee's words always go into the record, even when Cadence
       // decides the journalist should not answer them.
-      const userMsg: Message = { role: "interviewee", content: transcript, timestamp: new Date() };
+      const userMsg: Message = { role: "interviewee", content: transcript, timestamp: new Date(), at: userTurnAtRef.current };
       const updated = [...currentHistory, userMsg];
       setHistory(updated);
 
@@ -661,6 +716,7 @@ export default function InterviewStudio({
         setIsProcessing(false);
       };
       pttRecorder.current = recorder;
+      userTurnAtRef.current = reelClock();
       recorder.start();
       setIsUserRecording(true);
       if (sessionRecording && sessionRecorder.recordingState === "idle") {
@@ -769,6 +825,7 @@ export default function InterviewStudio({
         if (hfSilenceTimer.current) { clearTimeout(hfSilenceTimer.current); hfSilenceTimer.current = null; }
         if (!hfRecorder.current && hfStream.current) {
           hfRecordStartTime.current = Date.now();
+          userTurnAtRef.current = reelClock();
           const recorder = new MediaRecorder(hfStream.current, { mimeType: mime });
           hfChunks.current = [];
           recorder.ondataavailable = e => { if (e.data.size > 0) hfChunks.current.push(e.data); };
@@ -804,7 +861,7 @@ export default function InterviewStudio({
       hfVadLoop.current = requestAnimationFrame(tick);
     };
     hfVadLoop.current = requestAnimationFrame(tick);
-  }, [submitAudio, handleInterrupt]);
+  }, [submitAudio, handleInterrupt, reelClock]);
 
   useEffect(() => {
     if (handsFreeActive && !isJournalistSpeaking && !isProcessing) {
@@ -821,11 +878,13 @@ export default function InterviewStudio({
       if (userVideoRecorder.current?.state === "recording") userVideoRecorder.current.stop();
       setWebcamStream(null);
       setWebcamEnabled(false);
+      reelRecorder.setUserStream(null);
     } else {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         setWebcamStream(stream);
         setWebcamEnabled(true);
+        reelRecorder.setUserStream(stream);
       } catch (err: any) {
         setError(err.name === "NotAllowedError"
           ? "Camera/mic access denied."
@@ -925,7 +984,7 @@ export default function InterviewStudio({
   };
 
   // ─── End interview ────────────────────────────────────────────
-  const endInterview = () => {
+  const endInterview = async () => {
     setPhase("ended");
     stopHandsFree();
     stopAmbientAudio();
@@ -933,13 +992,25 @@ export default function InterviewStudio({
     stopUserVideoRecording();
     stopJournalistAudioRecording();
     if (audioRef.current) audioRef.current.pause();
+
+    // Close out the news reel before tearing down the video feeds.
+    const reelBlob = await reelRecorder.stop();
+    reelMicRef.current?.getTracks().forEach(t => t.stop());
+    reelMicRef.current = null;
+
     webcamStream?.getTracks().forEach(t => t.stop());
     didRef.current?.disconnect();
     anamRef.current?.disconnect();
+
     const fullText = history.map(m =>
       `${m.role === "journalist" ? journalist.name : "Interviewee"}: ${m.content}`
     ).join("\n\n");
-    onEnd(fullText);
+    const turns: StoryTurn[] = history.map(m => ({
+      role: m.role,
+      content: m.content,
+      at: typeof m.at === "number" ? m.at : 0,
+    }));
+    onEnd(fullText, { reelBlob, turns });
   };
 
   // ─── Emotional state → visual panel class ────────────────────
@@ -973,6 +1044,11 @@ export default function InterviewStudio({
             <div className="flex items-center gap-1 text-red-400 text-xs">
               <CircleDot size={11} className="animate-pulse" />
               REC {formatTime(sessionRecorder.durationSecs)}
+            </div>
+          )}
+          {reelRecorder.state === "recording" && (
+            <div className="flex items-center gap-1 text-purple-300 text-xs" title="News reel recording both sides">
+              <Film size={11} /> REEL {formatTime(reelRecorder.elapsed)}
             </div>
           )}
           {emotionalState !== "neutral" && phase === "active" && (
@@ -1073,10 +1149,18 @@ export default function InterviewStudio({
                 ref={anamRef}
                 journalistId={journalist.id}
                 voiceId={journalist.voiceId}
-                onReady={() => setAnamReady(true)}
+                onReady={() => {
+                  setAnamReady(true);
+                  reelRecorder.setJournalistStream(anamRef.current?.getSrcObject() ?? null);
+                }}
                 onSpeakStart={() => setIsJournalistSpeaking(true)}
                 onSpeakEnd={() => setIsJournalistSpeaking(false)}
-                onError={(e) => setError(`Video journalist: ${e}`)}
+                onError={(e) => {
+                  setError(`Video journalist: ${e}`);
+                  // No Anam session (missing key / network): keep the interview
+                  // working on the animated avatar + Cartesia voice.
+                  setVideoMode("avatar");
+                }}
                 className="w-full h-full rounded-none"
               />
             ) : (

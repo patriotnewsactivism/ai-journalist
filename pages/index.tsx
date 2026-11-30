@@ -3,11 +3,13 @@ import { useState } from "react";
 import Head from "next/head";
 import { JOURNALISTS, JournalistProfile } from "@/agents/journalist";
 import DocumentUploader from "@/components/DocumentUploader";
+import StoryDesk from "@/components/StoryDesk";
 import InterviewStudio from "@/components/InterviewStudio";
+import type { SessionPackage } from "@/components/InterviewStudio";
 import InterviewSummary from "@/components/InterviewSummary";
-import { Radio, Mic, ChevronRight, Star, Video, Info, ChevronDown } from "lucide-react";
+import { Radio, Mic, ChevronRight, Star, Video, Info, ChevronDown, Radar } from "lucide-react";
 
-type Stage = "setup" | "studio" | "summary";
+type Stage = "setup" | "desk" | "studio" | "summary";
 
 export default function Home() {
   const [stage, setStage] = useState<Stage>("setup");
@@ -15,6 +17,7 @@ export default function Home() {
   const [storyTitle, setStoryTitle] = useState("");
   const [storyContext, setStoryContext] = useState("");
   const [finalTranscript, setFinalTranscript] = useState("");
+  const [sessionPackage, setSessionPackage] = useState<SessionPackage | null>(null);
   const [showVideoInfo, setShowVideoInfo] = useState(false);
   const [showJournalists, setShowJournalists] = useState(false);
 
@@ -25,6 +28,8 @@ export default function Home() {
   const handleContextReady = (context: string, title: string) => {
     setStoryContext(context);
     setStoryTitle(title);
+    // Evidence in hand: the desk works it before anyone sits down.
+    if (context.trim()) setStage("desk");
   };
 
   const handleStart = () => {
@@ -32,8 +37,17 @@ export default function Home() {
     setStage("studio");
   };
 
-  const handleEnd = (transcript: string) => {
+  const handleDeskAssign = (journalistId: string, headline: string, deskBrief: string) => {
+    const journalist = JOURNALISTS.find(j => j.id === journalistId) ?? JOURNALISTS[0];
+    setSelectedJournalist(journalist);
+    if (headline.trim()) setStoryTitle(headline);
+    setStoryContext(prev => [prev, deskBrief].filter(Boolean).join("\n\n"));
+    setStage("studio");
+  };
+
+  const handleEnd = (transcript: string, session: SessionPackage) => {
     setFinalTranscript(transcript);
+    setSessionPackage(session);
     setStage("summary");
   };
 
@@ -41,6 +55,7 @@ export default function Home() {
     setStage("setup");
     setStoryContext("");
     setFinalTranscript("");
+    setSessionPackage(null);
     setSelectedJournalist(JOURNALISTS[0]);
     setShowJournalists(false);
   };
@@ -233,13 +248,33 @@ export default function Home() {
                     Start Interview with {selectedJournalist.name.split(" ")[0]}
                     <ChevronRight size={16} />
                   </button>
+                  {storyContext.trim() && (
+                    <button
+                      onClick={() => setStage("desk")}
+                      className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-lg border border-studio-border text-xs text-studio-muted hover:text-white hover:border-studio-accent/50 transition-colors"
+                    >
+                      <Radar size={13} /> Back to the story desk
+                    </button>
+                  )}
                   <p className="text-center text-[10px] text-studio-muted/60 mt-2">
-                    Your session is private and not recorded by us
+                    The reel records you and the journalist; it stays in this browser until you download it
                   </p>
 
                 </div>
               </div>
             </div>
+          )}
+
+          {/* ═══════════════════════════════════════════════════
+              STORY DESK STAGE
+          ═══════════════════════════════════════════════════ */}
+          {stage === "desk" && (
+            <StoryDesk
+              storyTitle={storyTitle}
+              storyContext={storyContext}
+              onAssign={handleDeskAssign}
+              onBack={() => setStage("setup")}
+            />
           )}
 
           {/* ═══════════════════════════════════════════════════
@@ -262,8 +297,12 @@ export default function Home() {
           {stage === "summary" && (
             <InterviewSummary
               journalistId={selectedJournalist.id}
+              journalistName={selectedJournalist.name}
+              outlet={selectedJournalist.outlet}
               storyTitle={storyTitle}
               transcript={finalTranscript}
+              reelBlob={sessionPackage?.reelBlob ?? null}
+              turns={sessionPackage?.turns ?? []}
               onRestart={handleRestart}
             />
           )}
