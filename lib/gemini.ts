@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────
-//  Groq (llama-3.3-70b) — Interview Brain
+//  Groq — Interview Brain
 //  Replaces Gemini — same function signatures
 // ─────────────────────────────────────────────
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.1-8b-instant";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 
 function getGroqKey() {
   const key = process.env.GROQ_API_KEY;
@@ -18,6 +18,7 @@ export async function groqChatStream(systemPrompt: string, userPrompt: string, m
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + getGroqKey() },
     body: JSON.stringify({
       model: GROQ_MODEL,
+      reasoning_effort: "low",
       temperature: 0.85,
       max_tokens: maxTokens,
       stream: true,
@@ -37,6 +38,7 @@ export async function groqChatJSON(systemPrompt: string, userPrompt: string, max
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + getGroqKey() },
     body: JSON.stringify({
       model: GROQ_MODEL,
+      reasoning_effort: "low",
       temperature: 0.5,
       max_tokens: maxTokens,
       response_format: { type: "json_object" },
@@ -57,6 +59,7 @@ async function groqChat(systemPrompt: string, userPrompt: string, maxTokens = 80
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + getGroqKey() },
     body: JSON.stringify({
       model: GROQ_MODEL,
+      reasoning_effort: "low",
       temperature: 0.85,
       max_tokens: maxTokens,
       messages: [

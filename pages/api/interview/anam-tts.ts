@@ -11,9 +11,10 @@
 // Body: { "text": string, "voiceId"?: string, "model"?: string }
 //   voiceId defaults to the real Marcus Cole voice; callers pass the
 //   selected journalist's voiceId (agents/journalist.ts).
-//   model defaults to "sonic-2" — the model this app already speaks
-//   its journalist voices with. "sonic-3.6" may be passed instead;
-//   verify per voice before switching a persona to it.
+//   model defaults to "sonic-latest" — the model this app speaks its
+//   journalist voices with (sonic-2 was sunsetted by Cartesia). A
+//   pinned version may be passed instead; verify per voice before
+//   switching a persona to it.
 // Response: 200 with Content-Type application/octet-stream, raw PCM
 // bytes streamed as Cartesia generates them.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -37,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const {
     text,
     voiceId = "90b23757-5627-4884-96c0-afaec5cdd279",
-    model = "sonic-2",
+    model = "sonic-latest",
   } = req.body ?? {};
   if (!text?.trim()) return res.status(400).json({ error: "text required" });
 

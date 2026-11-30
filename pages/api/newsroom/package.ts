@@ -65,7 +65,7 @@ Return JSON exactly in this shape:
     "caption": "one-line caption for the video"
   }
 }`,
-      2400
+      3200
     );
 
     const result = normalizePackage(raw, turns.length);

@@ -53,7 +53,7 @@ Return JSON exactly in this shape:
 }
 Include one report for each of these ids: ${JOURNALISTS.map(j => j.id).join(", ")}.
 Every finding must cite a specific name, date, number or document detail from the packet.`,
-      2200
+      4000
     );
 
     const result = normalizeDesk(raw);
