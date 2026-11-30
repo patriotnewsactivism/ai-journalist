@@ -1,11 +1,17 @@
 "use client";
 import { useState } from "react";
-import { FileText, Loader2, Download, RefreshCw, ChevronRight, Star, TrendingUp, Award } from "lucide-react";
+import { FileText, Loader2, Download, RefreshCw, ChevronRight, Star, TrendingUp, Award, Film } from "lucide-react";
+import StoryPackage from "./StoryPackage";
+import type { StoryTurn } from "@/lib/newsroom";
 
 interface Props {
   transcript: string;
   storyTitle: string;
   journalistId: string;
+  journalistName: string;
+  outlet: string;
+  reelBlob: Blob | null;
+  turns: StoryTurn[];
   onRestart: () => void;
 }
 
@@ -17,7 +23,7 @@ interface CoachingResult {
   bestMoment: string;
 }
 
-type Tab = "transcript" | "brief" | "coaching";
+type Tab = "package" | "transcript" | "brief" | "coaching";
 
 function ScoreBar({ label, value, invert = false }: { label: string; value: number; invert?: boolean }) {
   const display = invert ? 11 - value : value;
@@ -35,8 +41,10 @@ function ScoreBar({ label, value, invert = false }: { label: string; value: numb
   );
 }
 
-export default function InterviewSummary({ transcript, storyTitle, journalistId, onRestart }: Props) {
-  const [tab, setTab] = useState<Tab>("transcript");
+export default function InterviewSummary({
+  transcript, storyTitle, journalistId, journalistName, outlet, reelBlob, turns, onRestart,
+}: Props) {
+  const [tab, setTab] = useState<Tab>(() => (turns.length > 1 ? "package" : "transcript"));
   const [summary, setSummary] = useState("");
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [coaching, setCoaching] = useState<CoachingResult | null>(null);
@@ -119,7 +127,7 @@ export default function InterviewSummary({ transcript, storyTitle, journalistId,
 
       {/* Tabs */}
       <div className="flex border-b border-studio-border flex-shrink-0 px-6">
-        {([["transcript", "Transcript", FileText], ["brief", "AI Brief", ChevronRight], ["coaching", "Coaching", TrendingUp]] as const).map(([id, label, Icon]) => (
+        {([["package", "Story Package", Film], ["transcript", "Transcript", FileText], ["brief", "AI Brief", ChevronRight], ["coaching", "Coaching", TrendingUp]] as const).map(([id, label, Icon]) => (
           <button key={id} onClick={() => setTab(id)}
             className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px ${
               tab === id ? "border-studio-accent text-white" : "border-transparent text-studio-muted hover:text-white"
@@ -131,6 +139,17 @@ export default function InterviewSummary({ transcript, storyTitle, journalistId,
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto p-6">
+
+        {tab === "package" && (
+          <StoryPackage
+            transcript={transcript}
+            storyTitle={storyTitle}
+            journalistName={journalistName}
+            outlet={outlet}
+            reelBlob={reelBlob}
+            turns={turns}
+          />
+        )}
 
         {tab === "transcript" && (
           <div className="bg-studio-card rounded-xl border border-studio-border p-4">
